@@ -79,9 +79,4 @@ echo "Using default StorageClass: ${DEFAULT_SC}"
 echo "Applying Kustomize manifests from ${ROOT_DIR}/k8s/base..."
 kubectl apply -k "${ROOT_DIR}/k8s/base"
 
-echo "Issuing initial Let's Encrypt TLS certificate via Certbot..."
-kubectl delete job kubetorrent-certbot-init -n kubetorrent --ignore-not-found >/dev/null 2>&1 || true
-kubectl create job --from=cronjob/kubetorrent-certbot-renew kubetorrent-certbot-init -n kubetorrent
-kubectl wait --for=condition=complete --timeout=180s job/kubetorrent-certbot-init -n kubetorrent
-
-echo "Done! KubeTorrent is deployed at https://${DOMAIN} with Let's Encrypt TLS."
+echo "Done! KubeTorrent manifests have been applied for ${DOMAIN}."
