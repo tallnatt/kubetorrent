@@ -47,6 +47,22 @@ sed -i "s|torrent\.example\.com|${DOMAIN}|g" \
 sed -i "s|admin@example\.com|${LE_EMAIL}|g" \
   "${ROOT_DIR}/k8s/base/configmap-users.yaml"
 
+echo "Checking for a default Kubernetes StorageClass..."
+DEFAULT_SC="$(kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n1 || true)"
+if [ -z "$DEFAULT_SC" ]; then
+  DEFAULT_SC="$(kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.beta\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n1 || true)"
+fi
+if [ -z "$DEFAULT_SC" ]; then
+  echo "Error: No default StorageClass found in the Kubernetes cluster." >&2
+  echo "KubeTorrent PVCs require a default StorageClass to bind." >&2
+  echo "Available StorageClasses:" >&2
+  kubectl get storageclass >&2 || true
+  echo "Set a default StorageClass with:" >&2
+  echo "  kubectl patch storageclass <name> -p '{\"metadata\": {\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'" >&2
+  exit 1
+fi
+echo "Using default StorageClass: ${DEFAULT_SC}"
+
 echo "Applying Kustomize manifests from ${ROOT_DIR}/k8s/base..."
 kubectl apply -k "${ROOT_DIR}/k8s/base"
 
