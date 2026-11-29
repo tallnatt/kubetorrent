@@ -53,13 +53,26 @@ if [ -z "$DEFAULT_SC" ]; then
   DEFAULT_SC="$(kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.beta\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n1 || true)"
 fi
 if [ -z "$DEFAULT_SC" ]; then
-  echo "Error: No default StorageClass found in the Kubernetes cluster." >&2
-  echo "KubeTorrent PVCs require a default StorageClass to bind." >&2
-  echo "Available StorageClasses:" >&2
-  kubectl get storageclass >&2 || true
-  echo "Set a default StorageClass with:" >&2
-  echo "  kubectl patch storageclass <name> -p '{\"metadata\": {\"annotations\":{\"storageclass.kubernetes.io/is-default-class\":\"true\"}}}'" >&2
-  exit 1
+  EXISTING_SCS="$(kubectl get storageclass -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)"
+  if [ -n "$EXISTING_SCS" ]; then
+    echo "No default StorageClass is set, but the following StorageClasses exist:"
+    kubectl get storageclass
+    FIRST_SC="$(echo "$EXISTING_SCS" | awk '{print $1}')"
+    read -rp "Enter the StorageClass name to mark as default [${FIRST_SC}]: " CHOSEN_SC
+    CHOSEN_SC="${CHOSEN_SC:-$FIRST_SC}"
+    if ! kubectl get storageclass "$CHOSEN_SC" >/dev/null 2>&1; then
+      echo "Error: StorageClass '${CHOSEN_SC}' not found." >&2
+      exit 1
+    fi
+    kubectl patch storageclass "$CHOSEN_SC" -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+    DEFAULT_SC="$CHOSEN_SC"
+  else
+    echo "No StorageClasses found in the cluster. Installing local-path-provisioner and creating default StorageClass 'local-path'..."
+    kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.30/deploy/local-path-storage.yaml
+    kubectl rollout status deployment/local-path-provisioner -n local-path-storage --timeout=120s
+    kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+    DEFAULT_SC="local-path"
+  fi
 fi
 echo "Using default StorageClass: ${DEFAULT_SC}"
 
