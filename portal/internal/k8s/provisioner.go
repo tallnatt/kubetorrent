@@ -121,6 +121,7 @@ fi`, username)
 						{
 							Name:            "gateway-init",
 							Image:           p.cfg.PodGatewayImage,
+							Command:         []string{"/bin/client_init.sh"},
 							Env:             gatewayEnv,
 							SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}},
 						},
@@ -129,6 +130,7 @@ fi`, username)
 						{
 							Name:            "gateway-sidecar",
 							Image:           p.cfg.PodGatewayImage,
+							Command:         []string{"/bin/client_sidecar.sh"},
 							Env:             append(gatewayEnv, corev1.EnvVar{Name: "IS_SIDECAR", Value: "true"}),
 							SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}},
 							Resources: corev1.ResourceRequirements{

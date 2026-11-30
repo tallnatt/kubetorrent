@@ -19,6 +19,31 @@ spec:
         app.kubernetes.io/name: kubetorrent-vpn-gateway
         app.kubernetes.io/component: vpn-gateway
     spec:
+      initContainers:
+        - name: gateway-init
+          image: ghcr.io/angelnu/pod-gateway:v1.13.0
+          command: ["/bin/gateway_init.sh"]
+          securityContext:
+            capabilities:
+              add:
+                - NET_ADMIN
+          env:
+            - name: VXLAN_ID
+              value: "42"
+            - name: VXLAN_IP_NETWORK
+              value: "172.29.0"
+            - name: VXLAN_GATEWAY_FIRST_DYNAMIC_IP
+              value: "20"
+            - name: VPN_INTERFACE
+              value: "tun0"
+            - name: VPN_BLOCK_OTHER_TRAFFIC
+              value: "true"
+            - name: VPN_LOCAL_CIDRS
+              value: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+            - name: NOT_ROUTED_TO_GATEWAY_CIDRS
+              value: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+            - name: DNS_LOCAL_CIDRS
+              value: "cluster.local"
       containers:
         - name: wireguard
           image: qmcgaw/gluetun:v3.40
@@ -62,6 +87,7 @@ spec:
 
         - name: pod-gateway
           image: ghcr.io/angelnu/pod-gateway:v1.13.0
+          command: ["/bin/gateway_sidecar.sh"]
           securityContext:
             capabilities:
               add:
