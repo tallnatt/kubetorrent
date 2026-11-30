@@ -4,7 +4,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 read -rp "Domain for KubeTorrent (e.g. torrent.example.com): " DOMAIN
-read -rp "Email for Let's Encrypt (Certbot): " LE_EMAIL
 read -rp "Path to wg-proton.conf [./wg-proton.conf]: " WG_CONF_PATH
 WG_CONF_PATH="${WG_CONF_PATH:-./wg-proton.conf}"
 
@@ -43,9 +42,6 @@ EOF
 sed -i "s|torrent\.example\.com|${DOMAIN}|g" \
   "${ROOT_DIR}/k8s/base/configmap-users.yaml" \
   "${ROOT_DIR}/k8s/base/ingress.yaml"
-
-sed -i "s|admin@example\.com|${LE_EMAIL}|g" \
-  "${ROOT_DIR}/k8s/base/configmap-users.yaml"
 
 echo "Checking for a default Kubernetes StorageClass..."
 DEFAULT_SC="$(kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}' 2>/dev/null | head -n1 || true)"
