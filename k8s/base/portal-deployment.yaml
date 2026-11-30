@@ -23,7 +23,7 @@ spec:
       containers:
         - name: portal
           image: ghcr.io/tallnatt/kubetorrent-portal:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8080
