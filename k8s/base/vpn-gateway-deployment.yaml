@@ -74,6 +74,12 @@ spec:
               value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
             - name: HEALTH_SERVER_ADDRESS
               value: "127.0.0.1:9999"
+            - name: DNS_SERVER
+              value: "off"
+            - name: DOT
+              value: "off"
+            - name: DNS_KEEP_NAMESERVER
+              value: "on"
           volumeMounts:
             - name: dev-net-tun
               mountPath: /dev/net/tun
