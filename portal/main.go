@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -51,12 +52,15 @@ func main() {
 		prov = k8s.NoopProvisioner{}
 	}
 
+	rt := proxy.NewRouter()
+	rt.SetBrandFunc(newVPNBrandLookup(cfg.GatewayHost))
+
 	srv := &Server{
 		cfg:         cfg,
 		store:       st,
 		authMgr:     auth.NewManager(cfg.SessionSecret, cfg.CookieSecure),
 		wa:          wa,
-		proxy:       proxy.NewRouter(),
+		proxy:       rt,
 		provisioner: prov,
 	}
 
@@ -633,4 +637,71 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func newVPNBrandLookup(gatewayHost string) func() string {
+	var (
+		mu        sync.Mutex
+		cached    string
+		expiresAt time.Time
+	)
+	client := &http.Client{Timeout: 2 * time.Second}
+
+	return func() string {
+		if gatewayHost == "" {
+			return "KubeTorrent"
+		}
+		mu.Lock()
+		if cached != "" && time.Now().Before(expiresAt) {
+			res := cached
+			mu.Unlock()
+			return res
+		}
+		mu.Unlock()
+
+		resp, err := client.Get("http://" + gatewayHost + ":8000/v1/publicip/ip")
+		if err != nil {
+			return "KubeTorrent"
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return "KubeTorrent"
+		}
+		var gluetunIP struct {
+			PublicIP     string `json:"public_ip"`
+			Organization string `json:"organization"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&gluetunIP); err != nil || gluetunIP.PublicIP == "" {
+			return "KubeTorrent"
+		}
+
+		isp := strings.TrimSpace(gluetunIP.Organization)
+		if isp == "" {
+			if ispResp, err := client.Get("http://ip-api.com/json/" + gluetunIP.PublicIP + "?fields=isp,org"); err == nil {
+				var info struct {
+					ISP string `json:"isp"`
+					Org string `json:"org"`
+				}
+				if ispResp.StatusCode == http.StatusOK && json.NewDecoder(ispResp.Body).Decode(&info) == nil {
+					if info.ISP != "" {
+						isp = info.ISP
+					} else {
+						isp = info.Org
+					}
+				}
+				_ = ispResp.Body.Close()
+			}
+		}
+
+		label := "KubeTorrent - " + gluetunIP.PublicIP
+		if isp != "" {
+			label += " (" + isp + ")"
+		}
+
+		mu.Lock()
+		cached = label
+		expiresAt = time.Now().Add(60 * time.Second)
+		mu.Unlock()
+		return label
+	}
 }
