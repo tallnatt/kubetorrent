@@ -68,12 +68,23 @@ func (p *KubeProvisioner) ProvisionUser(ctx context.Context, username string) er
 	hostPathType := corev1.HostPathDirectoryOrCreate
 
 	gatewayEnv := []corev1.EnvVar{
-		{Name: "GATEWAY", Value: p.cfg.GatewayHost},
+		{Name: "gateway", Value: p.cfg.GatewayHost},
 		{Name: "VXLAN_ID", Value: p.cfg.VXLANID},
 		{Name: "VXLAN_IP_NETWORK", Value: p.cfg.VXLANNetwork},
 		{Name: "NOT_ROUTED_TO_GATEWAY_CIDRS", Value: p.cfg.NotRoutedCIDRs},
 		{Name: "DNS_LOCAL_CIDRS", Value: "cluster.local"},
 	}
+
+	clientSettingsScript := `K8S_DNS="$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)"
+cat > /config/settings.sh <<EOF
+GATEWAY_NAME="${gateway}"
+K8S_DNS_IPS="${K8S_DNS}"
+VXLAN_ID="${VXLAN_ID}"
+VXLAN_IP_NETWORK="${VXLAN_IP_NETWORK}"
+NOT_ROUTED_TO_GATEWAY_CIDRS="${NOT_ROUTED_TO_GATEWAY_CIDRS}"
+DNS_LOCAL_CIDRS="${DNS_LOCAL_CIDRS}"
+EOF
+`
 
 	initScript := fmt.Sprintf(`mkdir -p /config/qBittorrent "/downloads/%s"
 conf="/config/qBittorrent/qBittorrent.conf"
@@ -124,7 +135,7 @@ fi`, username)
 						{
 							Name:            "gateway-init",
 							Image:           p.cfg.PodGatewayImage,
-							Command:         []string{"/bin/client_init.sh"},
+							Command:         []string{"/bin/bash", "-ec", clientSettingsScript + "exec /bin/client_init.sh\n"},
 							Env:             gatewayEnv,
 							SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}},
 						},
@@ -133,7 +144,7 @@ fi`, username)
 						{
 							Name:            "gateway-sidecar",
 							Image:           p.cfg.PodGatewayImage,
-							Command:         []string{"/bin/client_sidecar.sh"},
+							Command:         []string{"/bin/bash", "-ec", clientSettingsScript + "exec /bin/client_sidecar.sh\n"},
 							Env:             append(gatewayEnv, corev1.EnvVar{Name: "IS_SIDECAR", Value: "true"}),
 							SecurityContext: &corev1.SecurityContext{Capabilities: &corev1.Capabilities{Add: []corev1.Capability{"NET_ADMIN"}}},
 							Resources: corev1.ResourceRequirements{

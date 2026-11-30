@@ -22,7 +22,21 @@ spec:
       initContainers:
         - name: gateway-init
           image: ghcr.io/angelnu/pod-gateway:v1.13.0
-          command: ["/bin/gateway_init.sh"]
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              cat > /config/settings.sh <<EOF
+              VXLAN_ID="${VXLAN_ID}"
+              VXLAN_IP_NETWORK="${VXLAN_IP_NETWORK}"
+              VXLAN_GATEWAY_FIRST_DYNAMIC_IP="${VXLAN_GATEWAY_FIRST_DYNAMIC_IP}"
+              VPN_INTERFACE="${VPN_INTERFACE}"
+              VPN_BLOCK_OTHER_TRAFFIC="${VPN_BLOCK_OTHER_TRAFFIC}"
+              VPN_LOCAL_CIDRS="${VPN_LOCAL_CIDRS}"
+              NOT_ROUTED_TO_GATEWAY_CIDRS="${NOT_ROUTED_TO_GATEWAY_CIDRS}"
+              DNS_LOCAL_CIDRS="${DNS_LOCAL_CIDRS}"
+              EOF
+              exec /bin/gateway_init.sh
           securityContext:
             capabilities:
               add:
@@ -87,7 +101,21 @@ spec:
 
         - name: pod-gateway
           image: ghcr.io/angelnu/pod-gateway:v1.13.0
-          command: ["/bin/gateway_sidecar.sh"]
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              cat > /config/settings.sh <<EOF
+              VXLAN_ID="${VXLAN_ID}"
+              VXLAN_IP_NETWORK="${VXLAN_IP_NETWORK}"
+              VXLAN_GATEWAY_FIRST_DYNAMIC_IP="${VXLAN_GATEWAY_FIRST_DYNAMIC_IP}"
+              VPN_INTERFACE="${VPN_INTERFACE}"
+              VPN_BLOCK_OTHER_TRAFFIC="${VPN_BLOCK_OTHER_TRAFFIC}"
+              VPN_LOCAL_CIDRS="${VPN_LOCAL_CIDRS}"
+              NOT_ROUTED_TO_GATEWAY_CIDRS="${NOT_ROUTED_TO_GATEWAY_CIDRS}"
+              DNS_LOCAL_CIDRS="${DNS_LOCAL_CIDRS}"
+              EOF
+              exec /bin/gateway_sidecar.sh
           securityContext:
             capabilities:
               add:
