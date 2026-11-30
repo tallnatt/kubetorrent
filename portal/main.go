@@ -101,6 +101,7 @@ func (s *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("GET /logout", s.handleLogoutRedirect)
 	mux.HandleFunc("GET /account", s.handleAccountPage)
 	mux.HandleFunc("GET /admin", s.handleAdminPage)
 
@@ -216,6 +217,11 @@ func (s *Server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.authMgr.ClearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "signed out"})
+}
+
+func (s *Server) handleLogoutRedirect(w http.ResponseWriter, r *http.Request) {
+	s.authMgr.ClearSessionCookie(w)
+	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
