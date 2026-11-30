@@ -122,6 +122,11 @@ fi`, username)
 					Labels: labels,
 				},
 				Spec: corev1.PodSpec{
+					DNSConfig: &corev1.PodDNSConfig{
+						Options: []corev1.PodDNSConfigOption{
+							{Name: "ndots", Value: func(s string) *string { return &s }("1")},
+						},
+					},
 					InitContainers: []corev1.Container{
 						{
 							Name:    "init-qbittorrent-config",
