@@ -20,7 +20,7 @@
     </div>
 
     <div class="actions-row">
-      <a href="/" class="btn btn-primary">Open qBittorrent WebUI</a>
+      <a id="primary-nav-link" href="/" class="btn btn-primary">Open qBittorrent WebUI</a>
     </div>
 
     <div class="section">
@@ -78,7 +78,9 @@
       const data = await res.json();
       document.getElementById("username-heading").textContent = data.username;
       if (data.is_admin) {
-        document.getElementById("admin-link").style.display = "inline-flex";
+        const primaryLink = document.getElementById("primary-nav-link");
+        primaryLink.href = "/admin";
+        primaryLink.textContent = "User Management";
       }
       const listEl = document.getElementById("passkey-list");
       listEl.innerHTML = "";
