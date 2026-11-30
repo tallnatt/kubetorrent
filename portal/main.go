@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"io/fs"
 	"log"
 	"net/http"
@@ -620,6 +622,43 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.IsAdmin && user.BackendURL == "" {
 		http.Redirect(w, r, "/admin", http.StatusFound)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/" && r.URL.Query().Get("embed") != "1" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprintf(w, `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KubeTorrent</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%%; overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
+    .kt-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+    .kt-topbar { height: 42px; min-height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #0f172a; color: #f8fafc; border-bottom: 1px solid #1e293b; box-sizing: border-box; }
+    .kt-brand { font-size: 14px; font-weight: 600; letter-spacing: 0.01em; display: flex; align-items: center; gap: 10px; }
+    .kt-user { font-size: 12px; color: #94a3b8; font-weight: 400; }
+    .kt-actions { display: flex; align-items: center; gap: 8px; }
+    .kt-btn { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; text-decoration: none; border: 1px solid #334155; color: #e2e8f0; background: #1e293b; }
+    .kt-btn:hover { background: #334155; }
+    .kt-btn-logout { border-color: #7f1d1d; color: #fecaca; background: #450a0a; }
+    .kt-btn-logout:hover { background: #7f1d1d; }
+    .kt-frame { flex: 1; width: 100%%; border: 0; background: #ffffff; }
+  </style>
+</head>
+<body>
+  <div class="kt-shell">
+    <header class="kt-topbar">
+      <div class="kt-brand">KubeTorrent <span class="kt-user">%s</span></div>
+      <div class="kt-actions">
+        <a href="/account" class="kt-btn">Account</a>
+        <a href="/logout" class="kt-btn kt-btn-logout">Sign Out</a>
+      </div>
+    </header>
+    <iframe class="kt-frame" src="/?embed=1" title="qBittorrent WebUI"></iframe>
+  </div>
+</body>
+</html>`, html.EscapeString(user.Username))
 		return
 	}
 	s.proxy.ServeUser(w, r, user.BackendURL)
