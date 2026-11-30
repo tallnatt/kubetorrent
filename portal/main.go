@@ -508,6 +508,10 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.syncUsersConfigMap(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "user created, but failed to update kubetorrent-users ConfigMap: "+err.Error())
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]string{"username": req.Username})
 }
 
@@ -537,7 +541,24 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if err := s.syncUsersConfigMap(r.Context()); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "user deleted, but failed to update kubetorrent-users ConfigMap: "+err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) syncUsersConfigMap(ctx context.Context) error {
+	users := s.store.ListUsers()
+	routes := make([]config.UserRoute, 0, len(users))
+	for _, u := range users {
+		routes = append(routes, config.UserRoute{
+			Username:   u.Username,
+			BackendURL: u.BackendURL,
+			IsAdmin:    u.IsAdmin,
+		})
+	}
+	return s.provisioner.SyncUsersConfigMap(ctx, routes)
 }
 
 func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request) {

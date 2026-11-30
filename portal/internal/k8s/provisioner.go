@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/tallnatt/kubetorrent/portal/internal/config"
@@ -19,13 +20,15 @@ type Provisioner interface {
 	ProvisionUser(ctx context.Context, username string) error
 	DeprovisionUser(ctx context.Context, username string) error
 	GetUserStatus(ctx context.Context, username string) string
+	SyncUsersConfigMap(ctx context.Context, users []config.UserRoute) error
 }
 
 type NoopProvisioner struct{}
 
-func (NoopProvisioner) ProvisionUser(context.Context, string) error   { return nil }
-func (NoopProvisioner) DeprovisionUser(context.Context, string) error { return nil }
-func (NoopProvisioner) GetUserStatus(context.Context, string) string  { return "local-noop" }
+func (NoopProvisioner) ProvisionUser(context.Context, string) error              { return nil }
+func (NoopProvisioner) DeprovisionUser(context.Context, string) error            { return nil }
+func (NoopProvisioner) GetUserStatus(context.Context, string) string             { return "local-noop" }
+func (NoopProvisioner) SyncUsersConfigMap(context.Context, []config.UserRoute) error { return nil }
 
 type KubeProvisioner struct {
 	client kubernetes.Interface
@@ -257,4 +260,28 @@ func (p *KubeProvisioner) GetUserStatus(ctx context.Context, username string) st
 		return "unknown"
 	}
 	return fmt.Sprintf("%d/%d ready", dep.Status.ReadyReplicas, dep.Status.Replicas)
+}
+
+func (p *KubeProvisioner) SyncUsersConfigMap(ctx context.Context, users []config.UserRoute) error {
+	cm, err := p.client.CoreV1().ConfigMaps(p.cfg.Namespace).Get(ctx, "kubetorrent-users", metav1.GetOptions{})
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("get kubetorrent-users configmap: %w", err)
+	}
+
+	raw, err := json.MarshalIndent(users, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal users.json: %w", err)
+	}
+	if cm.Data == nil {
+		cm.Data = make(map[string]string)
+	}
+	cm.Data["users.json"] = string(raw) + "\n"
+
+	if _, err := p.client.CoreV1().ConfigMaps(p.cfg.Namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("update kubetorrent-users configmap: %w", err)
+	}
+	return nil
 }
