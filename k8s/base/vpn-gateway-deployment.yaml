@@ -78,8 +78,8 @@ spec:
               value: "off"
             - name: DOT
               value: "off"
-            - name: DNS_KEEP_NAMESERVER
-              value: "on"
+            - name: DNS_ADDRESS
+              value: "1.1.1.1"
           volumeMounts:
             - name: dev-net-tun
               mountPath: /dev/net/tun
