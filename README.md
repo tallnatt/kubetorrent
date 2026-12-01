@@ -40,40 +40,92 @@ Complete these node and cluster setup steps before deploying KubeTorrent (they a
 
 1. **Kernel modules (`tun` and `vxlan`)**:
    - `kubetorrent-vpn-gateway` mounts `/dev/net/tun` as a character device, and `pod-gateway` creates VXLAN interfaces on both the gateway and client Pods.
-   - Ensure both modules are loaded and persist across reboots on every node that may schedule KubeTorrent Pods:
+   - Load and persist both modules on every node that may schedule KubeTorrent Pods:
      ```bash
      sudo modprobe tun
      sudo modprobe vxlan
      printf "tun\nvxlan\n" | sudo tee /etc/modules-load.d/kubetorrent.conf
+     lsmod | grep -E '^(tun|vxlan)'
      ls -l /dev/net/tun
      ```
 2. **Host downloads directory & permissions**:
    - Per-user qBittorrent Pods mount `/srv/kubetorrent/downloads` (`HOST_DOWNLOADS_PATH`) via `hostPath` and run as `PUID=1000` / `PGID=1000`.
-   - Pre-create the directory with `1000:1000` ownership on the node so qBittorrent can write downloads without permission errors:
+   - Pre-create the directory with `1000:1000` ownership on the node:
      ```bash
      sudo mkdir -p /srv/kubetorrent/downloads
      sudo chown -R 1000:1000 /srv/kubetorrent/downloads
      ```
 3. **Host firewall & port requirements**:
-   - **Outbound UDP** to your WireGuard peer endpoint port (typically `51820/UDP`) from the node running `kubetorrent-vpn-gateway`.
-   - **Node-to-node** (multi-node clusters): allow `4789/UDP` (VXLAN), `53/UDP` (VPN DNS), and `8000/TCP` (Gluetun control API) between cluster nodes.
-   - **Inbound `30080/TCP`** if exposing `Service/kubetorrent-portal` via NodePort to an external reverse proxy (or `80/TCP` & `443/TCP` if using a cluster Ingress controller).
+   - Open inbound `30080/TCP` (for NodePort behind an external reverse proxy) or `80/TCP` & `443/TCP` (for cluster Ingress), outbound WireGuard UDP (typically `51820/UDP`), and node-to-node `4789/UDP` (VXLAN), `53/UDP` (VPN DNS), and `8000/TCP` (Gluetun control API) on multi-node clusters.
+   - **UFW (Ubuntu/Debian)**:
+     ```bash
+     # Portal access (use 80/tcp & 443/tcp instead if using Kubernetes Ingress)
+     sudo ufw allow 30080/tcp
+     # Outbound WireGuard tunnel (only needed if outbound traffic is restricted)
+     sudo ufw allow out 51820/udp
+     # Multi-node clusters: pod-gateway VXLAN, VPN DNS, and Gluetun HTTP control API
+     sudo ufw allow from <NODE_SUBNET_CIDR> to any port 4789 proto udp
+     sudo ufw allow from <NODE_SUBNET_CIDR> to any port 53 proto udp
+     sudo ufw allow from <NODE_SUBNET_CIDR> to any port 8000 proto tcp
+     ```
+   - **firewalld (RHEL/Fedora/Rocky)**:
+     ```bash
+     sudo firewall-cmd --permanent --add-port=30080/tcp
+     sudo firewall-cmd --permanent --add-port=4789/udp
+     sudo firewall-cmd --permanent --add-port=53/udp
+     sudo firewall-cmd --permanent --add-port=8000/tcp
+     sudo firewall-cmd --reload
+     ```
 
 ### Cluster & External Requirements
 
 4. **Pod Security / `NET_ADMIN` capability**:
-   - Ensure cluster Pod Security Admission allows `NET_ADMIN` capabilities and `hostPath` volumes in the `kubetorrent` namespace (do not enforce the `restricted` Pod Security Standard on `kubetorrent`).
+   - Ensure Pod Security Admission allows `NET_ADMIN` capabilities and `hostPath` volumes in the `kubetorrent` namespace:
+     ```bash
+     kubectl create namespace kubetorrent --dry-run=client -o yaml | kubectl apply -f -
+     kubectl label namespace kubetorrent \
+       pod-security.kubernetes.io/enforce=privileged \
+       pod-security.kubernetes.io/audit=privileged \
+       pod-security.kubernetes.io/warn=privileged \
+       --overwrite
+     ```
 5. **Storage layout (single-node vs. multi-node)**:
    - `kubetorrent-configs` is a `ReadWriteOnce` PVC mounted by every user's client Pod (`subPath: <user>`), and downloads use node-local `hostPath`.
-   - Single-node clusters work out of the box (`scripts/configure.sh` installs `local-path-provisioner` if no default `StorageClass` exists). Multi-node clusters must either pin all client Pods to one node or use a `ReadWriteMany` `StorageClass` plus shared storage mounted at `/srv/kubetorrent/downloads`.
+   - Verify a default `StorageClass` exists (if none exists, `./scripts/configure.sh` will install `local-path-provisioner` automatically):
+     ```bash
+     kubectl get storageclass
+     # Optional: mark an existing StorageClass as default
+     kubectl patch storageclass <STORAGECLASS_NAME> \
+       -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+     ```
+   - On multi-node clusters, either pin all client Pods to one node or configure a `ReadWriteMany` `StorageClass` plus shared storage (e.g., NFS) mounted at `/srv/kubetorrent/downloads` on every node.
 6. **NetworkPolicy-capable CNI (recommended)**:
-   - Use a CNI that enforces Kubernetes `NetworkPolicy` (e.g., Calico or Cilium) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`.
+   - Verify your cluster CNI enforces Kubernetes `NetworkPolicy` (e.g., Calico or Cilium; Flannel alone does not enforce `NetworkPolicy`) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`:
+     ```bash
+     kubectl get pods -n kube-system
+     ```
 7. **DNS & HTTPS / TLS termination**:
-   - Point your domain (e.g., `torrent.example.com`) to your Ingress controller or external reverse proxy.
-   - WebAuthn Passkeys and `COOKIE_SECURE=true` require HTTPS: either create `Secret/kubetorrent-tls` in the `kubetorrent` namespace for `Ingress/kubetorrent-ingress`, or terminate TLS on an external reverse proxy forwarding to NodePort `30080` (with at least a `64m` max upload body size for `.torrent` files).
+   - Point your domain (e.g., `torrent.example.com`) to your Ingress controller or external reverse proxy, and verify DNS resolution:
+     ```bash
+     dig +short torrent.example.com
+     ```
+   - WebAuthn Passkeys and `COOKIE_SECURE=true` require HTTPS. If using `Ingress/kubetorrent-ingress`, create `Secret/kubetorrent-tls`:
+     ```bash
+     kubectl create secret tls kubetorrent-tls \
+       --cert=/path/to/fullchain.pem \
+       --key=/path/to/privkey.pem \
+       -n kubetorrent \
+       --dry-run=client -o yaml | kubectl apply -f -
+     ```
+   - Alternatively, terminate TLS on an external reverse proxy (Caddy, Nginx, Traefik, etc.) forwarding `https://<your-domain>` to `http://<node-ip>:30080` with at least a `64m` max request body size for `.torrent` uploads.
 8. **WireGuard config & operator CLI tools**:
-   - Have your WireGuard configuration file (e.g., `wg-proton.conf`) ready.
-   - Ensure `kubectl` (with cluster-admin/namespace access) and `openssl` are installed on the machine running `./scripts/configure.sh`.
+   - On the machine running `./scripts/configure.sh`, verify `kubectl`, `openssl`, and your WireGuard config file (e.g., `wg-proton.conf`):
+     ```bash
+     kubectl cluster-info
+     openssl version
+     grep -E '^\[(Interface|Peer)\]|^(PrivateKey|Address|PublicKey|Endpoint)' ./wg-proton.conf \
+       | sed 's/PrivateKey = .*/PrivateKey = <redacted>/'
+     ```
 
 ## Quick Start
 

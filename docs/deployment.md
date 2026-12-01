@@ -37,23 +37,61 @@ KubeTorrent runs three workload types in the `kubetorrent` namespace:
 
 Before deploying KubeTorrent, verify your Kubernetes nodes and cluster meet these requirements (they are not automated by `k8s/base` or `scripts/configure.sh`):
 
-- **Kubernetes cluster & operator CLI**: A cluster with `kubectl` (v1.26+ recommended, supporting `kubectl apply -k`) and `openssl` installed on the machine running `./scripts/configure.sh`.
+- **Kubernetes cluster & operator CLI**: Ensure `kubectl` (v1.26+ recommended, supporting `kubectl apply -k`) and `openssl` are installed on the machine running `./scripts/configure.sh`:
+  ```bash
+  kubectl cluster-info
+  openssl version
+  ```
 - **Node kernel modules (`tun` and `vxlan`)**:
   - The node running `kubetorrent-vpn-gateway` must expose `/dev/net/tun` (mounted as a `CharDevice` hostPath), and `pod-gateway` requires kernel `vxlan` support on gateway and client nodes:
     ```bash
     sudo modprobe tun
     sudo modprobe vxlan
     printf "tun\nvxlan\n" | sudo tee /etc/modules-load.d/kubetorrent.conf
+    lsmod | grep -E '^(tun|vxlan)'
+    ls -l /dev/net/tun
     ```
 - **Pod Security & `NET_ADMIN` capability**:
-  - Cluster Pod Security admission must allow the `NET_ADMIN` capability and `hostPath` volumes in the `kubetorrent` namespace (required by `gluetun`, `pod-gateway`, `gateway-init`, and `gateway-sidecar`).
+  - Cluster Pod Security admission must allow the `NET_ADMIN` capability and `hostPath` volumes in the `kubetorrent` namespace (required by `gluetun`, `pod-gateway`, `gateway-init`, and `gateway-sidecar`):
+    ```bash
+    kubectl create namespace kubetorrent --dry-run=client -o yaml | kubectl apply -f -
+    kubectl label namespace kubetorrent \
+      pod-security.kubernetes.io/enforce=privileged \
+      pod-security.kubernetes.io/audit=privileged \
+      pod-security.kubernetes.io/warn=privileged \
+      --overwrite
+    ```
 - **Node firewall & ports**:
-  - Outbound UDP to your WireGuard endpoint port (commonly `51820/UDP`).
-  - Between nodes (multi-node clusters): `4789/UDP` (VXLAN), `53/UDP` (VPN DNS), and `8000/TCP` (Gluetun control API).
-  - Inbound `30080/TCP` if fronting `Service/kubetorrent-portal` via NodePort, or `80/TCP` & `443/TCP` for Ingress.
-- **WireGuard configuration file**: A valid WireGuard config (e.g., `wg-proton.conf` exported from ProtonVPN or another WireGuard provider) containing `[Interface]` (`PrivateKey`, `Address`, `DNS`) and `[Peer]` (`PublicKey`, `AllowedIPs`, `Endpoint`).
+  - Outbound UDP to your WireGuard endpoint port (commonly `51820/UDP`), inbound `30080/TCP` (NodePort) or `80/TCP` & `443/TCP` (Ingress), and node-to-node `4789/UDP` (VXLAN), `53/UDP` (VPN DNS), and `8000/TCP` (Gluetun control API) on multi-node clusters.
+  - UFW (Ubuntu/Debian):
+    ```bash
+    sudo ufw allow 30080/tcp
+    sudo ufw allow out 51820/udp
+    sudo ufw allow from <NODE_SUBNET_CIDR> to any port 4789 proto udp
+    sudo ufw allow from <NODE_SUBNET_CIDR> to any port 53 proto udp
+    sudo ufw allow from <NODE_SUBNET_CIDR> to any port 8000 proto tcp
+    ```
+  - `firewalld` (RHEL/Fedora/Rocky):
+    ```bash
+    sudo firewall-cmd --permanent --add-port=30080/tcp
+    sudo firewall-cmd --permanent --add-port=4789/udp
+    sudo firewall-cmd --permanent --add-port=53/udp
+    sudo firewall-cmd --permanent --add-port=8000/tcp
+    sudo firewall-cmd --reload
+    ```
+- **WireGuard configuration file**: A valid WireGuard config (e.g., `wg-proton.conf` exported from ProtonVPN or another WireGuard provider) containing `[Interface]` (`PrivateKey`, `Address`, `DNS`) and `[Peer]` (`PublicKey`, `AllowedIPs`, `Endpoint`):
+  ```bash
+  grep -E '^\[(Interface|Peer)\]|^(PrivateKey|Address|PublicKey|Endpoint)' ./wg-proton.conf \
+    | sed 's/PrivateKey = .*/PrivateKey = <redacted>/'
+  ```
 - **Storage & host downloads directory**:
-  - A default Kubernetes `StorageClass` for the two PVCs (`kubetorrent-portal-data` 1Gi and `kubetorrent-configs` 5Gi). `./scripts/configure.sh` will automatically detect a default StorageClass, prompt you to mark an existing one as default, or install Rancher `local-path-provisioner` v0.0.30 if none exist.
+  - A default Kubernetes `StorageClass` for the two PVCs (`kubetorrent-portal-data` 1Gi and `kubetorrent-configs` 5Gi). `./scripts/configure.sh` will automatically detect a default StorageClass, prompt you to mark an existing one as default, or install Rancher `local-path-provisioner` v0.0.30 if none exist:
+    ```bash
+    kubectl get storageclass
+    # Optional: mark an existing StorageClass as default
+    kubectl patch storageclass <STORAGECLASS_NAME> \
+      -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+    ```
   - Pre-create the host downloads directory (default `/srv/kubetorrent/downloads`) with `1000:1000` ownership so `qbittorrent` (`PUID=1000`, `PGID=1000`) can write files without permission errors:
     ```bash
     sudo mkdir -p /srv/kubetorrent/downloads
@@ -61,8 +99,8 @@ Before deploying KubeTorrent, verify your Kubernetes nodes and cluster meet thes
     ```
 - **DNS & HTTPS / TLS for Passkeys (WebAuthn)**:
   - WebAuthn Passkeys and secure cookies (`COOKIE_SECURE=true`) require HTTPS (except on `localhost`).
-  - Point your domain at the cluster and provide TLS either through your Ingress controller (creating `Secret/kubetorrent-tls`) or an external reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel, etc.) forwarding HTTPS traffic to NodePort `30080`.
-- **NetworkPolicy enforcement** (recommended): A CNI that enforces Kubernetes `NetworkPolicy` (Calico, Cilium, etc.) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`.
+  - Point your domain at the cluster (`dig +short torrent.example.com`) and provide TLS either through your Ingress controller (creating `Secret/kubetorrent-tls`) or an external reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel, etc.) forwarding HTTPS traffic to NodePort `30080`.
+- **NetworkPolicy enforcement** (recommended): A CNI that enforces Kubernetes `NetworkPolicy` (Calico, Cilium, etc.; verify via `kubectl get pods -n kube-system`) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`.
 
 ---
 
