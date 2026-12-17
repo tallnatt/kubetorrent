@@ -100,7 +100,7 @@ Before deploying KubeTorrent, verify your Kubernetes nodes and cluster meet thes
 - **DNS & HTTPS / TLS for Passkeys (WebAuthn)**:
   - WebAuthn Passkeys and secure cookies (`COOKIE_SECURE=true`) require HTTPS (except on `localhost`).
   - Point your domain at the cluster (`dig +short torrent.example.com`) and provide TLS either through your Ingress controller (creating `Secret/kubetorrent-tls`) or an external reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel, etc.) forwarding HTTPS traffic to NodePort `30080`.
-- **NetworkPolicy enforcement** (recommended): A CNI that enforces Kubernetes `NetworkPolicy` (Calico, Cilium, etc.; verify via `kubectl get pods -n kube-system`) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`.
+- **NetworkPolicy enforcement** (recommended): A CNI that enforces Kubernetes `NetworkPolicy` (Calico, Cilium, or Flannel paired with the lightweight [`kube-network-policies`](https://github.com/kubernetes-sigs/kube-network-policies) DaemonSet; verify via `kubectl get pods -n kube-system`) so `kubetorrent-clients-netpol` restricts client Pod ingress strictly to `kubetorrent-portal` (`8080/TCP`) and `kubetorrent-vpn-gateway` (`8472/UDP` and `4789/UDP` VXLAN).
 
 ---
 
@@ -295,7 +295,7 @@ Key `pod-gateway` environment variables (must stay in sync with `kubetorrent-por
 
 ## Security & Resource Isolation
 
-- **Per-User Network Isolation**: `NetworkPolicy/kubetorrent-clients-netpol` restricts ingress to pods labeled `app.kubernetes.io/component: client` so only `app.kubernetes.io/component: portal` can connect to TCP port `8080`.
+- **Per-User Network Isolation**: `NetworkPolicy/kubetorrent-clients-netpol` restricts ingress to pods labeled `app.kubernetes.io/component: client` so only `app.kubernetes.io/component: portal` can connect to `8080/TCP` and only `app.kubernetes.io/component: vpn-gateway` can send VXLAN traffic (`8472/UDP` and `4789/UDP`).
 - **RBAC**: `ServiceAccount/kubetorrent-portal` is bound via namespace-scoped `Role/kubetorrent-portal-provisioner` to manage `apps/deployments`, `services`, and only the `kubetorrent-users` `ConfigMap` inside the `kubetorrent` namespace.
 - **Session & Credential Security**:
   - Passwords are hashed with `bcrypt` (`DefaultCost`) and require at least 8 characters.

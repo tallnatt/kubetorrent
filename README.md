@@ -100,7 +100,7 @@ Complete these node and cluster setup steps before deploying KubeTorrent (they a
      ```
    - On multi-node clusters, either pin all client Pods to one node or configure a `ReadWriteMany` `StorageClass` plus shared storage (e.g., NFS) mounted at `/srv/kubetorrent/downloads` on every node.
 6. **NetworkPolicy-capable CNI (recommended)**:
-   - Verify your cluster CNI enforces Kubernetes `NetworkPolicy` (e.g., Calico or Cilium; Flannel alone does not enforce `NetworkPolicy`) so `kubetorrent-clients-netpol` restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`:
+   - Verify your cluster CNI enforces Kubernetes `NetworkPolicy` (e.g., Calico, Cilium, or Flannel paired with the lightweight [`kube-network-policies`](https://github.com/kubernetes-sigs/kube-network-policies) DaemonSet; Flannel alone does not enforce `NetworkPolicy`) so `kubetorrent-clients-netpol` restricts client Pod ingress strictly to `kubetorrent-portal` (`8080/TCP`) and `kubetorrent-vpn-gateway` (`8472/UDP` and `4789/UDP` VXLAN):
      ```bash
      kubectl get pods -n kube-system
      ```
