@@ -7,7 +7,7 @@ Use this document to resume work seamlessly across Antigravity projects and conv
 ## Current Snapshot
 
 - **Repository**: `tallnatt/kubetorrent` (`main` branch)
-- **Last Verified State**: Documentation, prerequisites, portal Go codebase, and Kustomize manifests are clean and up to date as of commit `0463f60` (plus the addition of agent behavior and handoff files).
+- **Last Verified State**: Updated `NetworkPolicy/kubetorrent-clients-netpol` (`k8s/base/networkpolicy.yaml`) to permit VXLAN `8472/UDP` (actual `pod-gateway:v1.13.0` VXLAN `dstport`) and `4789/UDP` from `kubetorrent-vpn-gateway` so enforcing NetworkPolicies does not drop client VPN traffic.
 - **CI / Image Pipeline**: `.github/workflows/portal.yml` runs `go test -v ./...` in `portal/` and builds/pushes `ghcr.io/tallnatt/kubetorrent-portal:latest` and `:<sha>` on pushes to `main` touching `portal/**`.
 
 ---
@@ -24,7 +24,7 @@ Use this document to resume work seamlessly across Antigravity projects and conv
 - **Kubernetes Manifests (`k8s/base/` & `k8s/overlays/local/`)**:
   - `kubetorrent-vpn-gateway`: `qmcgaw/gluetun:v3.40` + `ghcr.io/angelnu/pod-gateway:v1.13.0` (VXLAN `4789/UDP`, DNS `53/UDP`, Gluetun control API `8000/TCP`).
   - `kubetorrent-portal`: single replica (`Recreate`), `imagePullPolicy: Always`, `Service/kubetorrent-portal` exposed on static `NodePort` `30080` as well as `Ingress/kubetorrent-ingress` (`64m` upload body size, expects `Secret/kubetorrent-tls`).
-  - `NetworkPolicy/kubetorrent-clients-netpol`: restricts client Pod port `8080` ingress strictly to `kubetorrent-portal`.
+  - `NetworkPolicy/kubetorrent-clients-netpol`: restricts client Pod ingress strictly to `kubetorrent-portal` (`8080/TCP`) and `kubetorrent-vpn-gateway` (`8472/UDP` and `4789/UDP` for VXLAN).
   - `Role/kubetorrent-portal-provisioner`: namespace-scoped permissions for `deployments`, `services`, and `configmaps` (`kubetorrent-users`).
 - **Setup & Documentation**:
   - `scripts/configure.sh` configures domain, generates `SESSION_SECRET`, embeds `wg-proton.conf`, ensures a default `StorageClass` (installing `local-path-provisioner` v0.0.30 if none exist), and applies `k8s/base`.

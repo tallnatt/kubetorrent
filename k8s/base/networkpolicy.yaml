@@ -17,3 +17,12 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: vpn-gateway
+      ports:
+        - protocol: UDP
+          port: 8472
+        - protocol: UDP
+          port: 4789
